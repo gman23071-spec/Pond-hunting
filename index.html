@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Охота на пруду</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1b2419">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#1b2419;font-family:system-ui,-apple-system,sans-serif;color:#eef3ea;touch-action:none}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+.pill{position:fixed;top:10px;background:rgba(20,28,19,.76);border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:6px 10px;font-size:13px;line-height:1.25}
+#stats{left:10px}
+#gunInfo{right:10px;text-align:right}
+#stickZone{position:fixed;left:14px;bottom:14px;width:126px;height:126px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.2);pointer-events:auto;touch-action:none}
+#stickKnob{position:absolute;left:38px;top:38px;width:50px;height:50px;border-radius:50%;background:rgba(225,240,215,.55);border:2px solid rgba(255,255,255,.65);pointer-events:none}
+#actions{position:fixed;right:14px;bottom:14px;display:grid;grid-template-columns:repeat(2,68px);gap:8px;pointer-events:auto}
+.btn{height:52px;border-radius:14px;border:1px solid rgba(255,255,255,.25);background:rgba(24,34,22,.82);color:#f3f7f0;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px}
+.btn:active{transform:scale(.95);background:rgba(56,82,50,.9)}
+#fireBtn{grid-column:span 2;height:58px;background:rgba(165,58,38,.88);font-size:14px}
+#ctxBtn{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);min-width:170px;height:44px;padding:0 16px;border-radius:12px;border:1px solid #cde4b5;background:rgba(34,54,30,.92);color:#fff;font-size:13px;font-weight:700;display:none;pointer-events:auto;z-index:8}
+#scopeOverlay{position:fixed;inset:0;display:none;pointer-events:none;z-index:4;background:radial-gradient(circle at center,transparent 28%,rgba(6,10,6,.94) 30%)}
+#scopeOverlay::before,#scopeOverlay::after{content:"";position:absolute;background:rgba(20,25,20,.9)}
+#scopeOverlay::before{left:50%;top:20%;bottom:20%;width:1.5px;transform:translateX(-50%)}
+#scopeOverlay::after{top:50%;left:20%;right:20%;height:1.5px;transform:translateY(-50%)}
+#scopeOverlay.thermal{background:radial-gradient(circle at center,rgba(255,140,40,.14) 28%,rgba(12,6,22,.95) 30%)}
+#toast{position:fixed;left:50%;top:54px;transform:translateX(-50%);background:rgba(18,26,17,.88);border:1px solid rgba(255,255,255,.18);padding:6px 12px;border-radius:10px;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:12;white-space:nowrap}
+#shopModal{position:fixed;inset:0;background:rgba(10,15,10,.78);display:none;align-items:center;justify-content:center;padding:12px;z-index:20;pointer-events:auto;touch-action:auto}
+#shopCard{width:min(680px,100%);max-height:88vh;background:#1e281c;border:1px solid rgba(255,255,255,.22);border-radius:16px;display:flex;flex-direction:column;overflow:hidden}
+#shopHead{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid rgba(255,255,255,.12);gap:8px}
+#shopTabs{display:flex;gap:6px;padding:8px 14px;border-bottom:1px solid rgba(255,255,255,.1)}
+.tab{padding:6px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:#293626;color:#dfe8d9;font-size:12px;font-weight:700}
+.tab.active{background:#4f7a44;color:#fff;border-color:#9fd18f}
+#shopNote{padding:4px 14px;font-size:12px;color:#bfe5a9;min-height:20px}
+#shopBody{padding:10px 14px 14px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;-webkit-overflow-scrolling:touch}
+.item{background:#263323;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:9px;display:flex;flex-direction:column;justify-content:space-between;gap:6px;font-size:12px}
+.item button{padding:7px 8px;border-radius:9px;border:0;background:#4d7a42;color:#fff;font-weight:700;font-size:12px}
+.item button.off{background:#525d4e}
+.item button.eq{background:#2d5d7a}
+#startOverlay{position:fixed;inset:0;background:rgba(16,24,16,.84);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:30;text-align:center;padding:20px}
+#startBtn{padding:13px 28px;border-radius:14px;border:1px solid #b4dca0;background:#49753e;color:#fff;font-size:16px;font-weight:800}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="scopeOverlay"></div>
+<div id="hud">
+  <div class="pill" id="stats">Монеты: <b id="coins">150</b> | Рюкзак: <b id="bagCount">0</b></div>
+  <div class="pill" id="gunInfo"><b id="gunName">МР-155</b><br><span id="ammoText">5 / 5</span></div>
+</div>
+<div id="stickZone"><div id="stickKnob"></div></div>
+<div id="actions">
+  <button class="btn" id="aimBtn" type="button">Прицел</button>
+  <button class="btn" id="reloadBtn" type="button">Перезаряд</button>
+  <button class="btn" id="crouchBtn" type="button">Присед</button>
+  <button class="btn" id="shopQuickBtn" type="button">Лавка</button>
+  <button class="btn" id="fireBtn" type="button">ВЫСТРЕЛ</button>
+</div>
+<button id="ctxBtn" type="button"></button>
+<div id="toast"></div>
+<div id="shopModal">
+  <div id="shopCard">
+    <div id="shopHead">
+      <div><b>Охотничья лавка</b> · <span id="shopCoins">150</span> монет</div>
+      <button class="tab" id="closeShopBtn" type="button">Закрыть</button>
+    </div>
+    <div id="shopTabs">
+      <button class="tab active" data-tab="sell" type="button">Трофеи</button>
+      <button class="tab" data-tab="guns" type="button">Оружие</button>
+      <button class="tab" data-tab="atts" type="button">Обвесы</button>
+    </div>
+    <div id="shopNote"></div>
+    <div id="shopBody"></div>
+  </div>
+</div>
+<div id="startOverlay">
+  <h2 style="margin:0">Охота на пруду</h2>
+  <div style="font-size:13px;max-width:340px;opacity:.9">Левый стик — ходьба, свайп по экрану — обзор. Карауль уток в прибрежных кустах, подбирай добычу с берега багром и продавай в лавке.</div>
+  <button id="startBtn" type="button">Играть</button>
+</div>
+<script src="https://jsdelivr.net"></script>
+<script>
+const GUNS = [
+  {id:"mp155",name:"МР-155",price:0,mag:5,dmg:38,spread:.035,rate:.45,type:"shotgun",eject:true,shell:"#c83e2b",pitch:95,echo:.55},
+  {id:"toz34",name:"ТОЗ-34",price:140,mag:2,dmg:44,spread:.03,rate:.35,type:"shotgun",eject:false,breakOpen:true,shell:"#b83227",pitch:88,echo:.6},
+  {id:"izh27",name:"ИЖ-27",price:180,mag:2,dmg:46,spread:.028,rate:.35,type:"shotgun",eject:false,breakOpen:true,shell:"#a92d22",pitch:84,echo:.62},
+  {id:"sks",name:"СКС",price:220,mag:10,dmg:52,spread:.012,rate:.28,type:"inter",eject:true,shell:"#c9a44b",pitch:155,echo:.5},
+  {id:"saiga12",name:"Сайга-12",price:260,mag:8,dmg:40,spread:.038,rate:.32,type:"shotgun",eject:true,shell:"#c23a2c",pitch:92,echo:.56},
+  {id:"mosin",name:"Мосинка",price:300,mag:5,dmg:85,spread:.006,rate:.95,type:"rifle",eject:true,shell:"#d4b156",pitch:72,echo:.85},
+  {id:"vepr308",name:"Вепрь-308",price:360,mag:10,dmg:78,spread:.009,rate:.36,type:"rifle",eject:true,shell:"#d2ae54",pitch:76,echo:.78},
+  {id:"bolt",name:"Болтовой карабин",price:410,mag:5,dmg:90,spread:.005,rate:.9,type:"rifle",eject:true,shell:"#d8b75c",pitch:70,echo:.88},
+  {id:"tigr",name:"Тигр",price:480,mag:10,dmg:82,spread:.007,rate:.34,type:"rifle",eject:true,shell:"#d4b156",pitch:74,echo:.82},
+  {id:"sv98",name:"СВ-98",price:560,mag:10,dmg:98,spread:.004,rate:.92,type:"rifle",eject:true,shell:"#dbb960",pitch:66,echo:.95},
+  {id:"vss",name:"ВСС Винторез",price:620,mag:10,dmg:74,spread:.007,rate:.22,type:"vss",eject:true,shell:"#b89947",pitch:210,echo:.18}
+];
+const ATTS = [
+  {id:"scope",name:"Кратный прицел 4x",price:120,zoom:24},
+  {id:"reddot",name:"Коллиматор",price:80,zoom:48},
+  {id:"thermal",name:"Тепловизор",price:220,zoom:28},
+  {id:"laser",name:"Лазерный целеуказатель",price:95},
+  {id:"silencer",name:"Глушитель",price:150},
+  {id:"brake",name:"Дульный тормоз",price:110},
+  {id:"extmag",name:"Увеличенный магазин",price:130},
+  {id:"bipod",name:"Сошки",price:90},
+  {id:"light",name:"Фонарик",price:70}
+];
+const SPECIES = [
+  {id:"duck",name:"Утка",price:35,hp:24,bird:true,scale:.42,body:0x5a4c3b,head:0x2b5d3f},
+  {id:"goose",name:"Гусь",price:55,hp:36,bird:true,scale:.56,body:0x767067,head:0x49443d},
+  {id:"hare",name:"Заяц",price:45,hp:30,bird:false,scale:.38,body:0x8e8372,head:0x9c9180},
+  {id:"fox",name:"Лиса",price:85,hp:48,bird:false,scale:.5,body:0xb95c29,head:0xc96933},
+  {id:"boar",name:"Кабан",price:130,hp:80,bird:false,scale:.68,body:0x4b3f35,head:0x3c3229},
+  {id:"deer",name:"Олень",price:175,hp:95,bird:false,scale:.82,body:0x865d3b,head:0x755032}
+];
+
+const SAVE_KEY = "pond_hunting_save_v1";
+const state = Object.assign({
+  coins:150, ownedGuns:["mp155"], gun:"mp155", ownedAtts:[], atts:[], bag:[]
+}, JSON.parse(localStorage.getItem(SAVE_KEY) || "{}"));
+function saveState(){ localStorage.setItem(SAVE_KEY, JSON.stringify(state)); }
+function curGun(){ return GUNS.find(g=>g.id===state.gun) || GUNS[0]; }
+function hasAtt(id){ return state.atts.includes(id); }
+function maxAmmo(){ const g=curGun(); return g.mag + (hasAtt("extmag") && g.eject ? Math.max(2, Math.round(g.mag*.4)) : 0); }
+
+let ammo = maxAmmo(), aiming = false, crouching = false, reloadT = 0, cooldown = 0, shopOpen = false, shopTab = "sell";
+const player = {x:0, z:18.5, yaw:0, pitch:-0.04};
+const shopPos = {x:-9.5, z:16.5};
+const POND_R = 13.5;
+
+const canvas = document.getElementById("game");
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:"high-performance"});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+renderer.setSize(window.innerWidth, window.innerHeight);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xaec2b6);
+scene.fog = new THREE.FogExp2(0xaec2b6, 0.0115);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth/window.innerHeight, 0.08, 220);
+scene.add(camera);
+scene.add(new THREE.HemisphereLight(0xdce6dc, 0x4c5d41, 1.05));
+const dirLight = new THREE.DirectionalLight(0xeef2e6, 0.55);
+dirLight.position.set(28, 42, 22);
+scene.add(dirLight);
+function makeTex(c1, c2, speck){
+const cv = document.createElement("canvas"); cv.width = cv.height = 128;
+const ctx = cv.getContext("2d"); ctx.fillStyle = c1; ctx.fillRect(0,0,128,128);
+for(let i=0;i<speck;i++){
+ctx.fillStyle = i%2 ? c2 : "rgba(0,0,0,.09)";
+ctx.fillRect(Math.random()*128, Math.random()*128, 3+Math.random()*8, 2+Math.random()*6);
+}
+const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+function makeSmokeTex(){
+const cv = document.createElement("canvas"); cv.width = cv.height = 128;
+const ctx = cv.getContext("2d");
+const gr = ctx.createRadialGradient(64,64,4,64,64,62);
+gr.addColorStop(0,"rgba(232,234,228,.55)");
+gr.addColorStop(.45,"rgba(206,210,202,.28)");
+gr.addColorStop(1,"rgba(195,200,192,0)");
+ctx.fillStyle = gr; ctx.fillRect(0,0,128,128);
+return new THREE.CanvasTexture(cv);
+}
+const grassTex = makeTex("#536c42","#455c37",380); grassTex.repeat.set(24,24);
+const barkTex = makeTex("#514031","#3e3024",260);
+const leafTex = makeTex("#3d5a32","#2f4826",300);
+const smokeTex = makeSmokeTex();
+function groundH(x, z){
+const r = Math.hypot(x, z);
+const basin = r < POND_R + 3 ? -1.45 * Math.cos(Math.min(1, r/(POND_R+3)) * Math.PI/2) : 0;
+const hills = (Math.sin(x0.065)Math.cos(z0.065)2.1 + Math.sin(x0.14+z0.09)*0.55) * Math.min(1, Math.max(0, (r-13)/16));
+return basin + hills;
+}
+const terrainGeo = new THREE.PlaneGeometry(170, 170, 72, 72);
+terrainGeo.rotateX(-Math.PI/2);
+const posAttr = terrainGeo.attributes.position;
+for(let i=0;i<posAttr.count;i++){
+const x = posAttr.getX(i), z = posAttr.getZ(i);
+posAttr.setY(i, groundH(x, z));
+}
+terrainGeo.computeVertexNormals();
+scene.add(new THREE.Mesh(terrainGeo, new THREE.MeshStandardMaterial({map:grassTex, roughness:.95})));
+const water = new THREE.Mesh(
+new THREE.CircleGeometry(POND_R + 0.8, 48),
+new THREE.MeshStandardMaterial({color:0x3f6468, roughness:.28, metalness:.18, transparent:true, opacity:.88})
+);
+water.rotation.x = -Math.PI/2;
+water.position.y = -0.25;
+scene.add(water);
+const bushes = [];
+for(let i=0;i<28;i++){
+const a = (i/28)Math.PI2 + Math.random()*.15;
+const r = POND_R + 1.4 + Math.random()*2.6;
+const bx = Math.cos(a)*r, bz = Math.sin(a)r;
+if(Math.hypot(bx-shopPos.x, bz-shopPos.z) < 4) continue;
+const b = new THREE.Mesh(new THREE.SphereGeometry(1.15+Math.random().45, 12, 10), new THREE.MeshStandardMaterial({map:leafTex, roughness:.92}));
+b.scale.set(1.2,.72,1.2);
+b.position.set(bx, groundH(bx,bz)+.45, bz);
+scene.add(b);
+bushes.push({x:bx, z:bz, r:1.9});
+}
+const trunkMat = new THREE.MeshStandardMaterial({map:barkTex, roughness:.96});
+const crownMat = new THREE.MeshStandardMaterial({map:leafTex, roughness:.9});
+for(let i=0;i<115;i++){
+const a = Math.random()Math.PI2;
+const r = POND_R + 6 + Math.random()*64;
+const tx = Math.cos(a)*r, tz = Math.sin(a)*r;
+if(Math.hypot(tx-shopPos.x, tz-shopPos.z) < 5.5) continue;
+const g = new THREE.Group();
+const h = 5.5 + Math.random()*4.5;
+const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.18,.32,h,8), trunkMat);
+trunk.position.y = h/2;
+const crown = new THREE.Mesh(new THREE.SphereGeometry(2.1+Math.random()*1.1, 10, 8), crownMat);
+crown.scale.set(1,1.35,1);
+crown.position.y = h * .82;
+g.add(trunk, crown);
+g.position.set(tx, groundH(tx,tz)-.15, tz);
+scene.add(g);
+}
+const shopGroup = new THREE.Group();
+const counter = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.05, 1.1), trunkMat);
+counter.position.y = .52;
+const roof = new THREE.Mesh(new THREE.BoxGeometry(3.2, .18, 1.9), new THREE.MeshStandardMaterial({color:0x4b5d3f, roughness:.85}));
+roof.position.y = 2.35;
+shopGroup.add(counter, roof);
+for(const sx of [-1.2, 1.2]){
+for(const sz of [-.65, .65]){
+const post = new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,2.3,8), trunkMat);
+post.position.set(sx, 1.15, sz);
+shopGroup.add(post);
+}
+}
+const beacon = new THREE.Mesh(new THREE.SphereGeometry(.16,10,10), new THREE.MeshBasicMaterial({color:0xf3d478}));
+beacon.position.y = 2.75;
+shopGroup.add(beacon);
+shopGroup.position.set(shopPos.x, groundH(shopPos.x,shopPos.z), shopPos.z);
+scene.add(shopGroup);
+const vm = new THREE.Group();
+camera.add(vm);
+let laserLine = null, laserDot = null, flashLight = null;
+function rebuildViewmodel(){
+while(vm.children.length) vm.remove(vm.children[0]);
+const g = curGun();
+const wood = new THREE.MeshStandardMaterial({color:0x6e4b30, roughness:.72});
+const metal = new THREE.MeshStandardMaterial({color:0x2b3033, roughness:.4, metalness:.65});
+const sleeve = new THREE.MeshStandardMaterial({color:0x3f4e37, roughness:.85});
+const skin = new THREE.MeshStandardMaterial({color:0xc9a082, roughness:.75});
+const len = g.type==="rifle" ? .82 : g.type==="vss" ? .68 : .72;
+const stock = new THREE.Mesh(new THREE.CylinderGeometry(.032,.042,.34,12), wood);
+stock.rotation.x = Math.PI/2; stock.position.set(.19,-.17,-.28);
+const body = new THREE.Mesh(new THREE.CylinderGeometry(.024,.026,.28,12), metal);
+body.rotation.x = Math.PI/2; body.position.set(.19,-.145,-.48);
+const barrel = new THREE.Mesh(new THREE.CylinderGeometry(.012,.015,len,12), metal);
+barrel.rotation.x = Math.PI/2; barrel.position.set(.19,-.138,-.48 - len*.45);
+vm.add(stock, body, barrel);
+if(hasAtt("silencer") || g.id==="vss"){
+const sil = new THREE.Mesh(new THREE.CylinderGeometry(.022,.022,.22,12), metal);
+sil.rotation.x = Math.PI/2; sil.position.set(.19,-.138,-.94);
+vm.add(sil);
+}
+if(hasAtt("scope") || hasAtt("thermal")){
+const sc = new THREE.Mesh(new THREE.CylinderGeometry(.021,.021,.22,12), metal);
+sc.rotation.x = Math.PI/2; sc.position.set(.19,-.095,-.47);
+vm.add(sc);
+}
+if(hasAtt("reddot")){
+const rd = new THREE.Mesh(new THREE.BoxGeometry(.038,.032,.06), metal);
+rd.position.set(.19,-.105,-.44);
+vm.add(rd);
+}
+const rArm = new THREE.Mesh(new THREE.CylinderGeometry(.032,.038,.28,10), sleeve);
+rArm.rotation.set(1.15,0,-.22); rArm.position.set(.24,-.26,-.24);
+const rHand = new THREE.Mesh(new THREE.SphereGeometry(.034,10,10), skin);
+rHand.position.set(.19,-.18,-.36);
+const lArm = new THREE.Mesh(new THREE.CylinderGeometry(.03,.036,.32,10), sleeve);
+lArm.rotation.set(1.22,0,.38); lArm.position.set(.06,-.25,-.36);
+const lHand = new THREE.Mesh(new THREE.SphereGeometry(.033,10,10), skin);
+lHand.position.set(.18,-.165,-.56);
+vm.add(rArm, rHand, lArm, lHand);
+if(laserLine) scene.remove(laserLine);
+if(laserDot) scene.remove(laserDot);
+laserLine = laserDot = null;
+if(hasAtt("laser")){
+laserLine = new THREE.Line(
+new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0,0,-1)]),
+new THREE.LineBasicMaterial({color:0xff2e2e})
+);
+laserDot = new THREE.Mesh(new THREE.SphereGeometry(.05,8,8), new THREE.MeshBasicMaterial({color:0xff3b3b}));
+scene.add(laserLine, laserDot);
+}
+if(flashLight) camera.remove(flashLight);
+flashLight = null;
+if(hasAtt("light")){
+flashLight = new THREE.SpotLight(0xfff4d6, 1.4, 34, .45, .6);
+camera.add(flashLight);
+flashLight.target.position.set(0,0,-10);
+camera.add(flashLight.target);
+}
+}
+rebuildViewmodel();
+let audioCtx = null;
+function initAudio(){
+if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+if(audioCtx.state === "suspended") audioCtx.resume();
+}
+function playShotSound(g){
+if(!audioCtx) return;
+const now = audioCtx.currentTime;
+const sil = hasAtt("silencer") || g.id==="vss";
+const brake = hasAtt("brake") && !sil;
+const bufLen = Math.floor(audioCtx.sampleRate * (sil ? 0.25 : 0.7 + g.echo*0.6));
+const buf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+const data = buf.getChannelData(0);
+for(let i=0;i<bufLen;i++){
+const t = i / audioCtx.sampleRate;
+const env = Math.exp(-t * (sil ? 18 : 6.5)) + (!sil && t>0.16 ? Math.exp(-(t-0.16)*3.2)0.32g.echo : 0);
+data[i] = (Math.random()*2 - 1) * env;
+}
+const src = audioCtx.createBufferSource(); src.buffer = buf;
+const filt = audioCtx.createBiquadFilter();
+filt.type = "lowpass";
+filt.frequency.setValueAtTime(sil ? 680 : brake ? 2200 : 1550, now);
+const gain = audioCtx.createGain();
+gain.gain.setValueAtTime(sil ? 0.22 : brake ? 0.68 : 0.56, now);
+src.connect(filt); filt.connect(gain); gain.connect(audioCtx.destination);
+src.start(now);
+const osc = audioCtx.createOscillator(); osc.type = "triangle";
+osc.frequency.setValueAtTime(g.pitch, now);
+osc.frequency.exponentialRampToValueAtTime(28, now + 0.16);
+const og = audioCtx.createGain();
+og.gain.setValueAtTime(sil ? 0.12 : 0.35, now);
+og.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+osc.connect(og); og.connect(audioCtx.destination);
+osc.start(now); osc.stop(now + 0.19);
+}
+const animals = [], smokes = [], shells = [];
+function buildAnimalMesh(sp){
+const g = new THREE.Group();
+const bodyMat = new THREE.MeshStandardMaterial({color:sp.body, roughness:.82});
+const headMat = new THREE.MeshStandardMaterial({color:sp.head, roughness:.76});
+const body = new THREE.Mesh(new THREE.SphereGeometry(.62, 14, 12), bodyMat);
+body.scale.set(.78, .66, 1.25);
+g.add(body);
+const head = new THREE.Mesh(new THREE.SphereGeometry(.28, 12, 10), headMat);
+head.position.set(0, sp.bird ? .34 : .28, .72);
+g.add(head);
+if(sp.bird){
+const beak = new THREE.Mesh(new THREE.ConeGeometry(.09,.3,8), new THREE.MeshStandardMaterial({color:0xd48e2e, roughness:.65}));
+beak.rotation.x = Math.PI/2; beak.position.set(0,.3,.98);
+const wingMat = new THREE.MeshStandardMaterial({color:0x4b4032, roughness:.85});
+const lw = new THREE.Mesh(new THREE.SphereGeometry(.46,10,8), wingMat);
+lw.scale.set(1.2,.14,.62); lw.position.set(-.58,.12,0);
+const rw = lw.clone(); rw.position.x = .58;
+g.add(beak, lw, rw);
+g.userData.wings = [lw, rw];
+}
+g.scale.setScalar(sp.scale);
+return g;
+}
+function spawnAnimal(sp, mode, tx, tz){
+const mesh = buildAnimalMesh(sp);
+let x = tx, z = tz, y = groundH(tx, tz) + .26;
+if(mode === "fly_in"){
+const a = Math.random()Math.PI2;
+x = Math.cos(a)*46; z = Math.sin(a)*46; y = 11 + Math.random()*4;
+}
+mesh.position.set(x, y, z);
+scene.add(mesh);
+animals.push({
+sp, mesh, hp:sp.hp, state:mode, tx, tz, vx:0, vz:0,
+phase:Math.random()*6.28, runT:0, inWater:false, dead:false, picked:false
+});
+}
+for(let i=0;i<14;i++){
+const sp = SPECIES[2 + (i % 4)];
+const a = Math.random()Math.PI2, r = POND_R + 10 + Math.random()*34;
+spawnAnimal(sp, "roam", Math.cos(a)*r, Math.sin(a)*r);
+}
+function spawnDuckFlock(){
+const count = 2 + Math.floor(Math.random()*3);
+const cx = (Math.random()-.5)*11, cz = (Math.random()-.5)*11;
+for(let i=0;i<count;i++){
+const sp = Math.random()<.25 ? SPECIES[1] : SPECIES[0];
+spawnAnimal(sp, "fly_in", cx + (Math.random()-.5)*3.4, cz + (Math.random()-.5)*3.4);
+}
+}
+spawnDuckFlock();
+setInterval(()=>{
+const aliveBirds = animals.filter(a=>!a.dead && a.sp.bird).length;
+if(aliveBirds < 7) spawnDuckFlock();
+}, 14000);
+function spawnSmoke(pos, dense){
+const n = dense ? 7 : 4;
+for(let i=0;i<n;i++){
+const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:smokeTex, transparent:true, opacity:dense?.46:.24, depthWrite:false}));
+sp.position.copy(pos);
+sp.scale.setScalar(.18 + Math.random().14);
+scene.add(sp);
+smokes.push({
+sp, life:0, max:1.1+Math.random().8,
+vx:(Math.random()-.5).4 + .28, vy:.25 + Math.random().3, vz:(Math.random()-.5).4
+});
+}
+}
+function spawnShell(g){
+if(!g.eject) return;
+const m = new THREE.Mesh(
+new THREE.CylinderGeometry(.012,.012, g.type==="shotgun"?.055:.046, 8),
+new THREE.MeshStandardMaterial({color:g.shell, roughness:.4, metalness:.5})
+);
+const origin = new THREE.Vector3(.22,-.12,-.42).applyMatrix4(camera.matrixWorld);
+const right = new THREE.Vector3(1,.48,.1).applyQuaternion(camera.quaternion).normalize();
+m.position.copy(origin);
+scene.add(m);
+shells.push({m, vx:right.x2.4, vy:right.y2.4, vz:right.z2.4, life:0});
+}
+function showToast(msg){
+const el = document.getElementById("toast");
+el.textContent = msg; el.style.opacity = "1";
+clearTimeout(showToast.t);
+showToast.t = setTimeout(()=>{ el.style.opacity = "0"; }, 1800);
+}
+function updateHud(){
+const g = curGun();
+document.getElementById("coins").textContent = state.coins;
+document.getElementById("bagCount").textContent = state.bag.length;
+document.getElementById("gunName").textContent = g.name;
+document.getElementById("ammoText").textContent = reloadT > 0 ? "Перезарядка..." : ${ammo} / ${maxAmmo()};
+}
+updateHud();
+function shoot(){
+if(shopOpen || cooldown > 0 || reloadT > 0) return;
+if(ammo <= 0){ startReload(); return; }
+initAudio();
+const g = curGun();
+ammo--; cooldown = g.rate;
+playShotSound(g);
+const muzzle = new THREE.Vector3(.19,-.13,-.95).applyMatrix4(camera.matrixWorld);
+spawnSmoke(muzzle, g.type==="shotgun" && !hasAtt("silencer"));
+spawnShell(g);
+player.pitch = Math.min(.75, player.pitch + (hasAtt("brake") ? .022 : .038));
+const dir = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).normalize();
+const pellets = g.type==="shotgun" ? 6 : 1;
+const dmg = g.dmg / (pellets>1 ? 2.4 : 1);
+for(const a of animals){
+if(a.dead) continue;
+const to = a.mesh.position.clone().sub(camera.position);
+const dist = to.length();
+if(dist > 85) continue;
+const dot = to.normalize().dot(dir);
+const tol = Math.cos(g.spread + (.72 * a.sp.scale) / Math.max(4, dist));
+if(dot >= tol){
+a.hp -= dmg * pellets * .65;
+if(a.hp <= 0){
+a.dead = true;
+a.mesh.rotation.z = Math.PI/2;
+const r = Math.hypot(a.mesh.position.x, a.mesh.position.z);
+a.inWater = r < POND_R + .4;
+a.mesh.position.y = a.inWater ? -0.2 : groundH(a.mesh.position.x, a.mesh.position.z) + .12;
+showToast(${a.sp.name}: подбери добычу);
+}
+}
+}
+const hear = hasAtt("silencer") || g.id==="vss" ? 18 : 52;
+for(const a of animals){
+if(a.dead) continue;
+if(Math.hypot(a.mesh.position.x-player.x, a.mesh.position.z-player.z) < hear){
+scareAnimal(a);
+}
+}
+updateHud();
+}
+function scareAnimal(a){
+if(a.state === "flee" || a.state === "takeoff") return;
+const dx = a.mesh.position.x - player.x, dz = a.mesh.position.z - player.z;
+const len = Math.hypot(dx, dz) || 1;
+a.vx = dx/len; a.vz = dz/len;
+if(a.sp.bird && a.inWater){ a.state = "takeoff"; a.runT = 0; }
+else { a.state = "flee"; }
+}
+function startReload(){
+if(reloadT > 0 || ammo >= maxAmmo()) return;
+reloadT = curGun().breakOpen ? 1.15 : 0.95;
+updateHud();
+}
+function renderShop(note){
+document.getElementById("shopCoins").textContent = state.coins;
+if(note !== undefined) document.getElementById("shopNote").textContent = note;
+const body = document.getElementById("shopBody");
+body.innerHTML = "";
+if(shopTab === "sell"){
+if(!state.bag.length){
+body.innerHTML = "Рюкзак пуст. Подбери добычу на берегу или подтяни багром с воды.";
+return;
+}
+const allBtn = document.createElement("button");
+const sum = state.bag.reduce((s,x)=>s+x.price,0);
+const card = document.createElement("div"); card.className = "item";
+card.innerHTML = <div><b>Продать всё (${state.bag.length})</b><br>Итого: ${sum} монет</div>;
+allBtn.textContent = Продать за ${sum};
+allBtn.onclick = ()=>{
+state.coins += sum; state.bag = []; saveState(); updateHud();
+renderShop(Продано на ${sum} монет);
+};
+card.appendChild(allBtn); body.appendChild(card);
+state.bag.forEach((item, idx)=>{
+const el = document.createElement("div"); el.className = "item";
+el.innerHTML = <div><b>${item.name}</b><br>Цена: ${item.price} монет</div>;
+const b = document.createElement("button"); b.textContent = "Продать";
+b.onclick = ()=>{
+state.coins += item.price; state.bag.splice(idx,1); saveState(); updateHud();
+renderShop(Продано: ${item.name} (+${item.price}));
+};
+el.appendChild(b); body.appendChild(el);
+});
+} else if(shopTab === "guns"){
+for(const g of GUNS){
+const owned = state.ownedGuns.includes(g.id);
+const eq = state.gun === g.id;
+const el = document.createElement("div"); el.className = "item";
+el.innerHTML = <div><b>${g.name}</b><br>${owned ? (eq ? "В руках" : "Куплено") : g.price + " монет"}</div>;
+const b = document.createElement("button");
+if(eq){ b.textContent = "Выбрано"; b.className = "eq"; }
+else if(owned){ b.textContent = "Взять"; }
+else { b.textContent = Купить (${g.price}); if(state.coins < g.price) b.className = "off"; }
+b.onclick = ()=>{
+if(eq) return;
+if(!owned){
+if(state.coins < g.price){ renderShop("Не хватает монет"); return; }
+state.coins -= g.price; state.ownedGuns.push(g.id);
+}
+state.gun = g.id; ammo = maxAmmo(); saveState(); rebuildViewmodel(); updateHud();
+renderShop(Экипировано: ${g.name});
+};
+el.appendChild(b); body.appendChild(el);
+}
+} else {
+for(const at of ATTS){
+const owned = state.ownedAtts.includes(at.id);
+const eq = state.atts.includes(at.id);
+const el = document.createElement("div"); el.className = "item";
+el.innerHTML = <div><b>${at.name}</b><br>${owned ? (eq ? "Установлен" : "Куплен") : at.price + " монет"}</div>;
+const b = document.createElement("button");
+if(eq){ b.textContent = "Снять"; b.className = "eq"; }
+else if(owned){ b.textContent = "Поставить"; }
+else { b.textContent = Купить (${at.price}); if(state.coins < at.price) b.className = "off"; }
+b.onclick = ()=>{
+if(!owned){
+if(state.coins < at.price){ renderShop("Не хватает монет"); return; }
+state.coins -= at.price; state.ownedAtts.push(at.id); state.atts.push(at.id);
+} else if(eq){
+state.atts = state.atts.filter(x=>x!==at.id);
+} else {
+state.atts.push(at.id);
+}
+ammo = Math.min(ammo, maxAmmo()); saveState(); rebuildViewmodel(); updateHud();
+renderShop(Обновлено: ${at.name});
+};
+el.appendChild(b); body.appendChild(el);
+}
+}
+}
+function openShop(){ shopOpen = true; document.getElementById("shopModal").style.display = "flex"; renderShop(""); }
+function closeShop(){ shopOpen = false; document.getElementById("shopModal").style.display = "none"; }
+document.getElementById("startBtn").onclick = ()=>{
+initAudio();
+document.getElementById("startOverlay").style.display = "none";
+};
+document.getElementById("fireBtn").onclick = shoot;
+document.getElementById("reloadBtn").onclick = startReload;
+document.getElementById("crouchBtn").onclick = ()=>{ crouching = !crouching; showToast(crouching ? "В приседе" : "Стоя"); };
+document.getElementById("aimBtn").onclick = ()=>{
+aiming = !aiming;
+const ov = document.getElementById("scopeOverlay");
+const show = aiming && (hasAtt("scope") || hasAtt("thermal"));
+ov.style.display = show ? "block" : "none";
+ov.classList.toggle("thermal", hasAtt("thermal"));
+};
+document.getElementById("shopQuickBtn").onclick = openShop;
+document.getElementById("closeShopBtn").onclick = closeShop;
+document.querySelectorAll("#shopTabs .tab").forEach(btn=>{
+btn.onclick = ()=>{
+document.querySelectorAll("#shopTabs .tab").forEach(x=>x.classList.remove("active"));
+btn.classList.add("active"); shopTab = btn.dataset.tab; renderShop("");
+};
+});
+let stickId = null, stickVec = {x:0, y:0}, lookId = null, lastLook = {x:0, y:0};
+const stickZone = document.getElementById("stickZone"), stickKnob = document.getElementById("stickKnob");
+stickZone.addEventListener("pointerdown", e=>{
+if(shopOpen) return;
+e.stopPropagation(); stickId = e.pointerId; stickZone.setPointerCapture(e.pointerId);
+});
+stickZone.addEventListener("pointermove", e=>{
+if(shopOpen || e.pointerId !== stickId) return;
+const r = stickZone.getBoundingClientRect();
+let dx = e.clientX - (r.left + r.width/2), dy = e.clientY - (r.top + r.height/2);
+const d = Math.hypot(dx, dy), max = 38;
+if(d > max){ dx = dx/dmax; dy = dy/dmax; }
+stickVec = {x:dx/max, y:dy/max};
+stickKnob.style.transform = translate(${dx}px,${dy}px);
+});
+stickZone.addEventListener("pointerup", e=>{
+if(e.pointerId !== stickId) return;
+stickId = null; stickVec = {x:0, y:0}; stickKnob.style.transform = "";
+});
+canvas.addEventListener("pointerdown", e=>{
+if(shopOpen) return;
+lookId = e.pointerId; lastLook = {x:e.clientX, y:e.clientY};
+});
+canvas.addEventListener("pointermove", e=>{
+if(shopOpen || e.pointerId !== lookId) return;
+const sens = aiming ? .002 : .0042;
+player.yaw -= (e.clientX - lastLook.x) * sens;
+player.pitch = Math.max(-.8, Math.min(.8, player.pitch - (e.clientY - lastLook.y) * sens));
+lastLook = {x:e.clientX, y:e.clientY};
+});
+canvas.addEventListener("pointerup", e=>{ if(e.pointerId === lookId) lookId = null; });
+let ctxAction = null;
+const ctxBtn = document.getElementById("ctxBtn");
+ctxBtn.onclick = ()=>{ if(ctxAction) ctxAction(); };
+window.addEventListener("resize", ()=>{
+camera.aspect = window.innerWidth / window.innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(window.innerWidth, window.innerHeight);
+});
+let lastT = performance.now();
+function loop(now){
+requestAnimationFrame(loop);
+const dt = Math.min(.05, (now - lastT)/1000); lastT = now;
+if(cooldown > 0) cooldown -= dt;
+if(reloadT > 0){
+reloadT -= dt;
+if(reloadT <= 0){ ammo = maxAmmo(); updateHud(); }
+}
+if(!shopOpen && (stickVec.x || stickVec.y)){
+const spd = crouching ? 3.1 : 5.6;
+const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+const nx = player.x + (rxstickVec.x - fxstickVec.y) * spd * dt;
+const nz = player.z + (rzstickVec.x - fzstickVec.y) * spd * dt;
+if(Math.hypot(nx, nz) > POND_R + 1.1 && Math.hypot(nx, nz) < 76){ player.x = nx; player.z = nz; }
+}
+const eyeH = crouching ? 1.02 : 1.62;
+camera.position.set(player.x, groundH(player.x, player.z) + eyeH, player.z);
+camera.rotation.order = "YXZ";
+camera.rotation.y = player.yaw;
+camera.rotation.x = player.pitch;
+const targetFov = aiming ? (hasAtt("scope") ? 24 : hasAtt("thermal") ? 28 : hasAtt("reddot") ? 48 : 44) : 62;
+camera.fov += (targetFov - camera.fov) * Math.min(1, dt*10);
+camera.updateProjectionMatrix();
+const rel = reloadT > 0 ? Math.sin((reloadT / (curGun().breakOpen ? 1.15 : .95)) * Math.PI) : 0;
+vm.position.set(aiming ? -.13 : 0, (aiming ? .045 : 0) - rel*.14, 0);
+vm.rotation.set(rel * (curGun().breakOpen ? -.65 : -.35), 0, rel * .28);
+if(laserLine && laserDot){
+const start = new THREE.Vector3(.21,-.14,-.78).applyMatrix4(camera.matrixWorld);
+const fwd = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);
+const end = start.clone().addScaledVector(fwd, 45);
+laserLine.geometry.setFromPoints([start, end]);
+laserDot.position.copy(end);
+}
+const inBush = bushes.some(b=>Math.hypot(player.x-b.x, player.z-b.z) < b.r);
+const scareR = inBush && crouching ? 6.5 : 15;
+ctxAction = null; ctxBtn.style.display = "none";
+if(Math.hypot(player.x-shopPos.x, player.z-shopPos.z) < 4.5){
+ctxBtn.textContent = "Открыть лавку"; ctxBtn.style.display = "block"; ctxAction = openShop;
+}
+for(let i=animals.length-1;i>=0;i--){
+const a = animals[i];
+if(a.dead){
+if(a.inWater){
+const d = Math.hypot(a.mesh.position.x, a.mesh.position.z) || 1;
+if(d < POND_R + .6){
+a.mesh.position.x += (a.mesh.position.x/d) * .25 * dt;
+a.mesh.position.z += (a.mesh.position.z/d) * .25 * dt;
+} else a.inWater = false;
+}
+const pd = Math.hypot(a.mesh.position.x-player.x, a.mesh.position.z-player.z);
+if(!ctxAction && ((!a.inWater && pd < 3.6) || (a.inWater && pd < 19 && Math.hypot(player.x,player.z) < POND_R + 4.5))){
+ctxBtn.textContent = a.inWater ? Подтянуть багром: ${a.sp.name} : Подобрать: ${a.sp.name};
+ctxBtn.style.display = "block";
+ctxAction = ()=>{
+state.bag.push({name:a.sp.name, price:a.sp.price});
+scene.remove(a.mesh); animals.splice(i,1); saveState(); updateHud();
+showToast(В рюкзаке: ${a.sp.name});
+};
+}
+continue;
+}
+a.phase += dt * 9;
+const pdist = Math.hypot(a.mesh.position.x-player.x, a.mesh.position.z-player.z);
+if(pdist < scareR) scareAnimal(a);
+if(a.state === "fly_in"){
+const dx = a.tx - a.mesh.position.x, dz = a.tz - a.mesh.position.z, d = Math.hypot(dx, dz);
+a.mesh.position.x += (dx/Math.max(1,d)) * 6.5 * dt;
+a.mesh.position.z += (dz/Math.max(1,d)) * 6.5 * dt;
+a.mesh.position.y = Math.max(-0.08, Math.min(12, d * .26));
+a.mesh.rotation.y = Math.atan2(dx, dz);
+if(d < 1.2){ a.state = "swim"; a.inWater = true; a.mesh.position.y = -0.08; }
+} else if(a.state === "takeoff"){
+a.runT += dt;
+const spd = 4.5 + a.runT * 4.2;
+a.mesh.position.x += a.vx * spd * dt;
+a.mesh.position.z += a.vz * spd * dt;
+a.mesh.position.y = a.runT < 1.05 ? -0.04 + a.runT * .22 : .19 + (a.runT - 1.05) * 4.8;
+a.mesh.rotation.y = Math.atan2(a.vx, a.vz);
+if(a.runT > 2.2) a.state = "flee";
+} else if(a.state === "flee"){
+const spd = a.sp.bird ? 12.5 : 8.2;
+a.mesh.position.x += a.vx * spd * dt;
+a.mesh.position.z += a.vz * spd * dt;
+a.mesh.position.y = a.sp.bird ? a.mesh.position.y + 1.8*dt : groundH(a.mesh.position.x, a.mesh.position.z) + .26;
+a.mesh.rotation.y = Math.atan2(a.vx, a.vz);
+if(Math.hypot(a.mesh.position.x, a.mesh.position.z) > 78){ scene.remove(a.mesh); animals.splice(i,1); continue; }
+} else if(a.state === "roam"){
+const dx = a.tx - a.mesh.position.x, dz = a.tz - a.mesh.position.z, d = Math.hypot(dx, dz);
+if(d < 2){
+const ang = Math.random()Math.PI2, rad = POND_R + 9 + Math.random()36;
+a.tx = Math.cos(ang)rad; a.tz = Math.sin(ang)rad;
+} else {
+a.mesh.position.x += (dx/d) * 2.1 * dt;
+a.mesh.position.z += (dz/d) * 2.1 * dt;
+a.mesh.rotation.y = Math.atan2(dx, dz);
+}
+a.mesh.position.y = groundH(a.mesh.position.x, a.mesh.position.z) + .26 + Math.abs(Math.sin(a.phase)).06;
+}
+if(a.mesh.userData.wings){
+const flap = (a.state==="fly_in" || a.state==="takeoff" || a.state==="flee") ? Math.sin(a.phase1.8).75 : .08;
+a.mesh.userData.wings[0].rotation.z = flap;
+a.mesh.userData.wings[1].rotation.z = -flap;
+}
+}
+for(let i=smokes.length-1;i>=0;i--){
+const s = smokes[i]; s.life += dt;
+s.sp.position.x += s.vx * dt; s.sp.position.y += s.vy * dt; s.sp.position.z += s.vz * dt;
+s.sp.scale.addScalar(dt * 1.15);
+s.sp.material.opacity = Math.max(0, .42 * (1 - s.life / s.max));
+if(s.life >= s.max){ scene.remove(s.sp); smokes.splice(i,1); }
+}
+for(let i=shells.length-1;i>=0;i--){
+const sh = shells[i]; sh.life += dt; sh.vy -= 9.8 * dt;
+sh.m.position.x += sh.vx * dt; sh.m.position.y += sh.vy * dt; sh.m.position.z += sh.vz * dt;
+sh.m.rotation.x += dt * 14; sh.m.rotation.z += dt * 11;
+if(sh.life > 1.8){ scene.remove(sh.m); shells.splice(i,1); }
+}
+renderer.render(scene, camera);
+}
+requestAnimationFrame(loop);
+if("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js");
+</script>
+</body>
+</html>
