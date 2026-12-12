@@ -1,0 +1,10 @@
+
+{
+  "name": "Охота на пруду",
+  "short_name": "Охота",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1b2419",
+  "theme_color": "#1b2419"
+}
