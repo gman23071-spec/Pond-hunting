@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<body style="background:#1b2419;color:#fff;font-family:system-ui;padding:16px">
+<h3>Достать игру из Chat</h3>
+<input id="f" type="file" style="font-size:16px;margin:10px 0">
+<p id="s">Выбери файл Chat из папки Download</p>
+<script>
+function decodeQP(str) {
+  str = str.replace(/=\r?\n/g, "");
+  const bytes = [];
+  for (let i = 0; i < str.length; i++) {
+    if (str[i] === "=" && /^[0-9A-Fa-f]{2}$/.test(str.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(str.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      bytes.push(str.charCodeAt(i) & 255);
+    }
+  }
+  return new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(bytes));
+}
+document.getElementById("f").onchange = async (e) => {
+  const s = document.getElementById("s");
+  s.textContent = "Читаю файл...";
+  const raw = await e.target.files[0].text();
+  const parts = raw.split(/------MultipartBoundary--[^\r\n]+/);
+  const found = [];
+  for (const part of parts) {
+    if (!/text\/html/i.test(part.slice(0, 400))) continue;
+    const sep = part.search(/\r?\n\r?\n/);
+    if (sep < 0) continue;
+    const head = part.slice(0, sep);
+    let body = part.slice(sep).replace(/^\r?\n\r?\n/, "");
+    if (/quoted-printable/i.test(head)) body = decodeQP(body);
+    if (body.includes("ТОЗ-34") || body.includes("Лавка справа")) found.push(body);
+  }
+  if (!found.length) {
+    s.textContent = "Фрейм игры не найден внутри этого файла.";
+    return;
+  }
+  const html = found[found.length - 1];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+  a.download = "index.html";
+  a.click();
+  s.textContent = "Готово! Скачан чистый index.html (" + html.length + " символов).";
+};
+</script>
+</body>
+</html>
