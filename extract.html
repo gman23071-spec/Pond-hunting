@@ -3,9 +3,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <body style="background:#1b2419;color:#fff;font-family:system-ui;padding:16px">
-<h3>Дособрать 3D-движок</h3>
+<h3>Проверка 3D-сцены</h3>
 <input id="f" type="file" style="font-size:16px;margin:10px 0">
-<p id="s">Выбери файл Chat.txt из папки Download</p>
+<pre id="s" style="white-space:pre-wrap;font-size:12px">Выбери файл Chat.txt из папки Download</pre>
 <script>
 function decodeQP(str) {
   str = str.replace(/=\r?\n/g, "");
@@ -42,41 +42,16 @@ document.getElementById("f").onchange = async (e) => {
   const s = document.getElementById("s");
   const raw = await e.target.files[0].text();
   const parts = raw.split(/------MultipartBoundary--[^\r\n]+/).map(decodePart).filter(Boolean);
-  const byLoc = new Map(parts.filter((p) => p.loc).map((p) => [p.loc, p]));
   const games = parts.filter((p) => p.type.includes("html") && (p.body.includes("ТОЗ-34") || p.body.includes("Лавка справа")));
-  if (!games.length) { s.textContent = "Фрейм не найден."; return; }
-  let html = games[games.length - 1].body;
-  html = html.replace(/<link[^>]+href=["']([^"']+)["'][^>]*>/gi, (m, href) => {
-    const p = byLoc.get(href);
-    return p && p.type.includes("css") ? "<style>\n" + p.body + "\n</style>" : m;
-  });
-  html = html.replace(/<script([^>]+)src=["']([^"']+)["'][^>]*>\s*<\/script>/gi, (m, attrs, src) => {
-    const p = byLoc.get(src);
-    if (!p) return m;
-    const mod = /type=["']module["']/i.test(attrs) ? ' type="module"' : "";
-    return "<script" + mod + ">\n" + p.body.replace(/<\/script>/gi, "<\\/script>") + "\n<\/script>";
-  });
-  html = html.replace(/<script[^>]*type=["']importmap["'][^>]*>([\s\S]*?)<\/script>/gi, (m, json) => {
-    try {
-      const map = JSON.parse(json);
-      if (map.imports) {
-        for (const [k, url] of Object.entries(map.imports)) {
-          const p = byLoc.get(url);
-          if (p) map.imports[k] = "data:text/javascript;charset=utf-8," + encodeURIComponent(p.body);
-        }
-      }
-      return '<script type="importmap">' + JSON.stringify(map) + "<\/script>";
-    } catch (err) {
-      return m;
-    }
-  });
-  const errTrap = "<script>window.onerror=(m,u,l)=>alert(m+' : '+l);window.onunhandledrejection=e=>alert(e.reason);<\/script>";
-  html = html.replace(/<head[^>]*>/i, (m) => m + errTrap);
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
-  a.download = "index.html";
-  a.click();
-  s.textContent = "Готово! Размер: " + Math.round(html.length / 1024) + " КБ.";
+  const html = games[games.length - 1].body;
+  const scripts = [...html.matchAll(/<script[^>]*>/gi)].map((m) => m[0]);
+  const hasCanvas = /<canvas/i.test(html);
+  const threeRefs = [...html.matchAll(/three[^\s"'`)]{0,60}/gi)].slice(0, 6).map((m) => m[0]);
+  s.textContent =
+    "Размер HTML: " + Math.round(html.length / 1024) + " КБ\n" +
+    "Есть <canvas>: " + hasCanvas + "\n" +
+    "Теги <script> (" + scripts.length + "):\n" + scripts.join("\n") + "\n\n" +
+    "Упоминания three:\n" + threeRefs.join("\n");
 };
 </script>
 </body>
