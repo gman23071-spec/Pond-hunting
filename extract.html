@@ -3,7 +3,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <body style="background:#1b2419;color:#fff;font-family:system-ui;padding:16px">
-<h3>Собрать полную игру со стилями и скриптами</h3>
+<h3>Дособрать 3D-движок</h3>
 <input id="f" type="file" style="font-size:16px;margin:10px 0">
 <p id="s">Выбери файл Chat.txt из папки Download</p>
 <script>
@@ -40,12 +40,11 @@ function decodePart(part) {
 }
 document.getElementById("f").onchange = async (e) => {
   const s = document.getElementById("s");
-  s.textContent = "Собираю ресурсы...";
   const raw = await e.target.files[0].text();
   const parts = raw.split(/------MultipartBoundary--[^\r\n]+/).map(decodePart).filter(Boolean);
   const byLoc = new Map(parts.filter((p) => p.loc).map((p) => [p.loc, p]));
   const games = parts.filter((p) => p.type.includes("html") && (p.body.includes("ТОЗ-34") || p.body.includes("Лавка справа")));
-  if (!games.length) { s.textContent = "Фрейм игры не найден."; return; }
+  if (!games.length) { s.textContent = "Фрейм не найден."; return; }
   let html = games[games.length - 1].body;
   html = html.replace(/<link[^>]+href=["']([^"']+)["'][^>]*>/gi, (m, href) => {
     const p = byLoc.get(href);
@@ -57,6 +56,22 @@ document.getElementById("f").onchange = async (e) => {
     const mod = /type=["']module["']/i.test(attrs) ? ' type="module"' : "";
     return "<script" + mod + ">\n" + p.body.replace(/<\/script>/gi, "<\\/script>") + "\n<\/script>";
   });
+  html = html.replace(/<script[^>]*type=["']importmap["'][^>]*>([\s\S]*?)<\/script>/gi, (m, json) => {
+    try {
+      const map = JSON.parse(json);
+      if (map.imports) {
+        for (const [k, url] of Object.entries(map.imports)) {
+          const p = byLoc.get(url);
+          if (p) map.imports[k] = "data:text/javascript;charset=utf-8," + encodeURIComponent(p.body);
+        }
+      }
+      return '<script type="importmap">' + JSON.stringify(map) + "<\/script>";
+    } catch (err) {
+      return m;
+    }
+  });
+  const errTrap = "<script>window.onerror=(m,u,l)=>alert(m+' : '+l);window.onunhandledrejection=e=>alert(e.reason);<\/script>";
+  html = html.replace(/<head[^>]*>/i, (m) => m + errTrap);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
   a.download = "index.html";
