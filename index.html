@@ -82,6 +82,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 </div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js></script>
 <script>
+window.onerror = (m, s, l) => alert(m + " (строка " + l + ")");
+
 const GUNS = [
   {id:"mp155",name:"МР-155",price:0,mag:5,dmg:38,spread:.035,rate:.45,type:"shotgun",eject:true,shell:"#c83e2b",pitch:95,echo:.55},
   {id:"toz34",name:"ТОЗ-34",price:140,mag:2,dmg:44,spread:.03,rate:.35,type:"shotgun",eject:false,breakOpen:true,shell:"#b83227",pitch:88,echo:.6},
