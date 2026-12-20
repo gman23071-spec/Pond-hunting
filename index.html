@@ -3393,6 +3393,7 @@ function DuckHuntWidget() {
   const [shopNotice, setShopNotice] = useState(null);
   const [shopDistance, setShopDistance] = useState(14);
   const [isAiming, setIsAiming] = useState(false);
+  const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [ammo, setAmmo] = useState(2);
   const [isPlaying, setIsPlaying] = useState(
     () => typeof window !== "undefined" ? !window.matchMedia("(prefers-reduced-motion: reduce)").matches : true
@@ -3401,6 +3402,7 @@ function DuckHuntWidget() {
   const weaponRef = useRef(weapon);
   const attachmentRef = useRef(attachment);
   const isAimingRef = useRef(isAiming);
+  const isPointerLockedRef = useRef(false);
   const isPlayingRef = useRef(isPlaying);
   const ammoRef = useRef(ammo);
   const audioCtxRef = useRef(null);
@@ -3408,6 +3410,7 @@ function DuckHuntWidget() {
   const yawRef = useRef(0);
   const pitchRef = useRef(0.04);
   const moveStickRef = useRef({ x: 0, y: 0 });
+  const keysPressedRef = useRef({ w: false, a: false, s: false, d: false, shift: false });
   const recoilRef = useRef(0);
   const adsProgressRef = useRef(0);
   const flashTimerRef = useRef(0);
@@ -3442,10 +3445,109 @@ function DuckHuntWidget() {
       stickPointerIdRef.current = null;
       setStickOffset({ x: 0, y: 0 });
       moveStickRef.current = { x: 0, y: 0 };
+      keysPressedRef.current = { w: false, a: false, s: false, d: false, shift: false };
+      if (typeof document !== "undefined" && document.pointerLockElement) {
+        try {
+          document.exitPointerLock();
+        } catch {
+        }
+      }
     } else {
       setShopNotice(null);
     }
   }, [isShopOpen]);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const onPointerLockChange = () => {
+      const locked = document.pointerLockElement === canvasRef.current;
+      isPointerLockedRef.current = locked;
+      setIsPointerLocked(locked);
+      if (!locked) {
+        keysPressedRef.current = { w: false, a: false, s: false, d: false, shift: false };
+      }
+    };
+    const onKeyDown = (e) => {
+      const target = e.target;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      const code = e.code;
+      if (code === "KeyB" || code === "Tab") {
+        e.preventDefault();
+        setIsShopOpen((prev) => !prev);
+        return;
+      }
+      if (isShopOpenRef.current) {
+        if (code === "Escape") {
+          e.preventDefault();
+          setIsShopOpen(false);
+        }
+        return;
+      }
+      if (code === "KeyW" || code === "ArrowUp") {
+        keysPressedRef.current.w = true;
+      } else if (code === "KeyS" || code === "ArrowDown") {
+        keysPressedRef.current.s = true;
+      } else if (code === "KeyA" || code === "ArrowLeft") {
+        keysPressedRef.current.a = true;
+      } else if (code === "KeyD" || code === "ArrowRight") {
+        keysPressedRef.current.d = true;
+      } else if (code === "ShiftLeft" || code === "ShiftRight") {
+        keysPressedRef.current.shift = true;
+      } else if (code === "KeyC" || code === "ControlLeft" || code === "ControlRight") {
+        if (!e.repeat) {
+          setIsCrouching((v) => {
+            const next = !v;
+            if (!next && !isInCoverRef.current) {
+              coverBurstTimerRef.current = 1.4;
+            }
+            return next;
+          });
+        }
+      } else if (code === "KeyR") {
+        if (!e.repeat) {
+          reloadWeaponRef.current();
+        }
+      } else if (code === "KeyE") {
+        if (!e.repeat) {
+          if (nearbyTrophyRef.current) {
+            pickupTrophyRef.current();
+          } else if (isAtShopRef.current) {
+            setIsShopOpen(true);
+          } else {
+            setIsShopOpen(true);
+          }
+        }
+      }
+    };
+    const onKeyUp = (e) => {
+      const code = e.code;
+      if (code === "KeyW" || code === "ArrowUp") {
+        keysPressedRef.current.w = false;
+      } else if (code === "KeyS" || code === "ArrowDown") {
+        keysPressedRef.current.s = false;
+      } else if (code === "KeyA" || code === "ArrowLeft") {
+        keysPressedRef.current.a = false;
+      } else if (code === "KeyD" || code === "ArrowRight") {
+        keysPressedRef.current.d = false;
+      } else if (code === "ShiftLeft" || code === "ShiftRight") {
+        keysPressedRef.current.shift = false;
+      }
+    };
+    const onWindowBlur = () => {
+      keysPressedRef.current = { w: false, a: false, s: false, d: false, shift: false };
+    };
+    document.addEventListener("pointerlockchange", onPointerLockChange);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onWindowBlur);
+    return () => {
+      document.removeEventListener("pointerlockchange", onPointerLockChange);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onWindowBlur);
+    };
+  }, []);
   const getMaxAmmo = (w, att) => WEAPONS[w].baseAmmo + (att === "extmag" ? WEAPONS[w].baseAmmo <= 2 ? 2 : 5 : 0);
   const syncWeaponAndAttachmentMeshes = (w, att) => {
     if (!sceneObjectsRef.current) return;
@@ -3497,7 +3599,7 @@ function DuckHuntWidget() {
     const camera = new THREE.PerspectiveCamera(58, width / height, 0.05, 260);
     camera.position.set(playerPosRef.current.x, 1.78, playerPosRef.current.z);
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    renderer.setSize(width, height);
+    renderer.setSize(width, height, false);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.LinearToneMapping;
@@ -4386,10 +4488,54 @@ function DuckHuntWidget() {
     let downX = 0;
     let downY = 0;
     let downTime = 0;
+    const requestCanvasPointerLock = () => {
+      if (isShopOpenRef.current) return;
+      if (document.pointerLockElement === canvas) return;
+      try {
+        const promise = canvas.requestPointerLock?.();
+        if (promise && typeof promise.catch === "function") {
+          promise.catch(() => {
+          });
+        }
+      } catch {
+      }
+    };
+    const onMouseDown = (e) => {
+      if (isShopOpenRef.current) return;
+      if (e.button === 2) {
+        e.preventDefault();
+        setIsAiming((v) => !v);
+        if (document.pointerLockElement !== canvas) {
+          requestCanvasPointerLock();
+        }
+        return;
+      }
+      if (e.button === 0) {
+        if (document.pointerLockElement === canvas) {
+          fireShot();
+        } else {
+          requestCanvasPointerLock();
+        }
+      }
+    };
+    const onContextMenu = (e) => {
+      e.preventDefault();
+    };
+    const onLockedMouseMove = (e) => {
+      if (isShopOpenRef.current) return;
+      if (document.pointerLockElement !== canvas) return;
+      const dx = e.movementX || 0;
+      const dy = e.movementY || 0;
+      const fovRatio = THREE.MathUtils.clamp(camera.fov / 58, 0.24, 1);
+      const baseSens = 24e-4;
+      const sens = baseSens * THREE.MathUtils.lerp(1, fovRatio * 0.72, adsProgressRef.current);
+      yawRef.current -= dx * sens;
+      pitchRef.current = THREE.MathUtils.clamp(pitchRef.current - dy * sens, -0.45, 0.72);
+    };
     const onPointerDown = (e) => {
       if (isShopOpenRef.current) return;
       if (e.target.closest('button, [data-shop-modal], [role="slider"]')) return;
-      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (e.pointerType === "mouse") return;
       activeDragId = e.pointerId;
       prevX = e.clientX;
       prevY = e.clientY;
@@ -4406,7 +4552,7 @@ function DuckHuntWidget() {
         activeDragId = null;
         return;
       }
-      if (e.pointerId !== activeDragId) return;
+      if (e.pointerType === "mouse" || e.pointerId !== activeDragId) return;
       const dx = e.clientX - prevX;
       const dy = e.clientY - prevY;
       prevX = e.clientX;
@@ -4418,7 +4564,7 @@ function DuckHuntWidget() {
       pitchRef.current = THREE.MathUtils.clamp(pitchRef.current - dy * sens, -0.45, 0.72);
     };
     const onPointerUp = (e) => {
-      if (e.pointerId !== activeDragId) return;
+      if (e.pointerType === "mouse" || e.pointerId !== activeDragId) return;
       activeDragId = null;
       try {
         if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
@@ -4431,6 +4577,9 @@ function DuckHuntWidget() {
         fireShot();
       }
     };
+    canvas.addEventListener("mousedown", onMouseDown);
+    canvas.addEventListener("contextmenu", onContextMenu);
+    document.addEventListener("mousemove", onLockedMouseMove);
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
@@ -4441,6 +4590,7 @@ function DuckHuntWidget() {
       if (w > 0 && h > 0) {
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.setSize(w, h, false);
       }
     });
@@ -4492,12 +4642,20 @@ function DuckHuntWidget() {
     const tick = (now) => {
       const dt = Math.min((now - lastTime) / 1e3, 0.1);
       lastTime = now;
-      const mx = isShopOpenRef.current ? 0 : moveStickRef.current.x;
-      const my = isShopOpenRef.current ? 0 : moveStickRef.current.y;
+      const keys = keysPressedRef.current;
+      const kbX = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+      const kbY = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
+      const kbLen = Math.hypot(kbX, kbY);
+      const normKbX = kbLen > 1 ? kbX / kbLen : kbX;
+      const normKbY = kbLen > 1 ? kbY / kbLen : kbY;
+      const mx = isShopOpenRef.current ? 0 : THREE.MathUtils.clamp(moveStickRef.current.x + normKbX, -1, 1);
+      const my = isShopOpenRef.current ? 0 : THREE.MathUtils.clamp(moveStickRef.current.y + normKbY, -1, 1);
+      const isSprinting = !isShopOpenRef.current && keys.shift && !isCrouchingRef.current && !isAimingRef.current;
       const isWalking = Math.hypot(mx, my) > 0.05;
       if (isWalking) {
         const crouchMult = isCrouchingRef.current ? 0.52 : 1;
-        const walkSpeed = (isAimingRef.current ? 3.5 : 6.2) * crouchMult;
+        const sprintMult = isSprinting ? 1.48 : 1;
+        const walkSpeed = (isAimingRef.current ? 3.5 : 6.2) * crouchMult * sprintMult;
         const forwardX = -Math.sin(yawRef.current);
         const forwardZ = -Math.cos(yawRef.current);
         const rightX = Math.cos(yawRef.current);
@@ -5265,6 +5423,9 @@ function DuckHuntWidget() {
     return () => {
       cancelAnimationFrame(frameId);
       ro.disconnect();
+      canvas.removeEventListener("mousedown", onMouseDown);
+      canvas.removeEventListener("contextmenu", onContextMenu);
+      document.removeEventListener("mousemove", onLockedMouseMove);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
@@ -5449,9 +5610,9 @@ function DuckHuntWidget() {
     {
       dir: DIR,
       lang: LANG,
-      className: "w-full bg-card text-foreground flex flex-col select-none overflow-hidden font-sans",
+      className: "w-full min-h-screen 2xl:h-screen bg-card text-foreground flex flex-col select-none overflow-x-hidden 2xl:overflow-hidden font-sans",
       children: [
-        /* @__PURE__ */ jsxs("div", { className: "relative w-full aspect-video border-b border-border overflow-hidden", children: [
+        /* @__PURE__ */ jsxs("div", { className: "relative w-full aspect-video 2xl:aspect-auto 2xl:flex-1 2xl:min-h-0 border-b border-border overflow-hidden", children: [
           /* @__PURE__ */ jsx(
             "canvas",
             {
@@ -5655,6 +5816,14 @@ function DuckHuntWidget() {
                 variant: isAtShop ? "default" : "outline",
                 className: isAtShop ? "shadow-none" : "bg-card/85 text-foreground shadow-none",
                 children: isAtShop ? "Лавка открыта" : `До лавки: ${fmt(shopDistance, 0, " м")}`
+              }
+            ),
+            !isShopOpen && /* @__PURE__ */ jsx(
+              Badge,
+              {
+                variant: isPointerLocked ? "default" : "secondary",
+                className: isPointerLocked ? "hidden md:inline-flex shadow-none" : "hidden md:inline-flex bg-card/85 text-foreground shadow-none",
+                children: isPointerLocked ? "Курсор захвачен • ЛКМ огонь • ПКМ прицел • WASD • R • E • B лавка • Esc отпустить" : "Клик по экрану — захват курсора (ПК: WASD, Shift, C, ЛКМ, ПКМ, R, E, B)"
               }
             )
           ] }),
@@ -5955,7 +6124,7 @@ function DuckHuntWidget() {
             }
           )
         ] }),
-        /* @__PURE__ */ jsxs("div", { className: "flex items-start justify-center gap-x-2 sm:gap-x-6 border-b border-border px-4 sm:px-5 py-3 shrink-0", children: [
+        /* @__PURE__ */ jsxs("div", { className: "flex items-start justify-center gap-x-2 sm:gap-x-6 border-b border-border px-4 sm:px-5 py-2.5 2xl:py-2 shrink-0", children: [
           /* @__PURE__ */ jsxs("div", { className: "flex flex-col items-center gap-0.5 min-w-0 flex-1", children: [
             /* @__PURE__ */ jsx("span", { className: "text-xs text-muted-foreground font-medium leading-tight text-center w-full", children: "Баланс" }),
             /* @__PURE__ */ jsx("span", { className: "text-sm font-medium text-foreground tabular-nums leading-tight text-center w-full", children: fmtMoney(money, "RUB") })
@@ -5969,7 +6138,7 @@ function DuckHuntWidget() {
             /* @__PURE__ */ jsx("span", { className: "text-sm font-medium text-foreground tabular-nums leading-tight text-center w-full", children: iso(`${fmt(ammo, 0)} / ${fmt(maxAmmo, 0)}`) })
           ] })
         ] }),
-        /* @__PURE__ */ jsxs("div", { className: "p-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5 items-end", children: [
+        /* @__PURE__ */ jsxs("div", { className: "p-4 2xl:px-6 2xl:py-3 grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-x-5 gap-y-3 items-end shrink-0", children: [
           /* @__PURE__ */ jsxs(Select, { value: weapon, onValueChange: handleSelectWeapon, label: "Оружие (магазин)", children: [
             /* @__PURE__ */ jsx(SelectTrigger, { "aria-label": "Выбор и покупка оружия", children: /* @__PURE__ */ jsx(SelectValue, { placeholder: "Выберите оружие" }) }),
             /* @__PURE__ */ jsx(SelectContent, { children: WEAPON_LIST.map((w) => {
@@ -6986,10 +7155,6 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     height: calc(var(--spacing) * 1);
   }
 
-  .h-1\.5 {
-    height: calc(var(--spacing) * 1.5);
-  }
-
   .h-2 {
     height: calc(var(--spacing) * 2);
   }
@@ -7058,12 +7223,12 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     height: 1px;
   }
 
-  .w-1 {
-    width: calc(var(--spacing) * 1);
+  .min-h-screen {
+    min-height: 100vh;
   }
 
-  .w-1\.5 {
-    width: calc(var(--spacing) * 1.5);
+  .w-1 {
+    width: calc(var(--spacing) * 1);
   }
 
   .w-4 {
@@ -7289,6 +7454,10 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     column-gap: calc(var(--spacing) * 3);
   }
 
+  .gap-x-5 {
+    column-gap: calc(var(--spacing) * 5);
+  }
+
   .gap-x-6 {
     column-gap: calc(var(--spacing) * 6);
   }
@@ -7313,6 +7482,10 @@ ReactDOM.createRoot(document.getElementById("root")).render(
 
   .overflow-visible {
     overflow: visible;
+  }
+
+  .overflow-x-hidden {
+    overflow-x: hidden;
   }
 
   .overflow-y-auto {
@@ -7416,16 +7589,6 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     border-color: var(--color-emerald-400);
   }
 
-  .border-emerald-400\/80 {
-    border-color: #00d294cc;
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .border-emerald-400\/80 {
-      border-color: color-mix(in oklab, var(--color-emerald-400) 80%, transparent);
-    }
-  }
-
   .border-emerald-500 {
     border-color: var(--color-emerald-500);
   }
@@ -7448,32 +7611,12 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     border-color: var(--color-sky-300);
   }
 
-  .border-sky-300\/45 {
-    border-color: #77d4ff73;
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .border-sky-300\/45 {
-      border-color: color-mix(in oklab, var(--color-sky-300) 45%, transparent);
-    }
-  }
-
   .border-slate-300 {
     border-color: var(--color-slate-300);
   }
 
   .border-slate-900 {
     border-color: var(--color-slate-900);
-  }
-
-  .border-slate-900\/95 {
-    border-color: #0f172bf2;
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .border-slate-900\/95 {
-      border-color: color-mix(in oklab, var(--color-slate-900) 95%, transparent);
-    }
   }
 
   .border-transparent {
@@ -7572,16 +7715,6 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     background-color: var(--color-emerald-400);
   }
 
-  .bg-emerald-400\/75 {
-    background-color: #00d294bf;
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .bg-emerald-400\/75 {
-      background-color: color-mix(in oklab, var(--color-emerald-400) 75%, transparent);
-    }
-  }
-
   .bg-emerald-500 {
     background-color: var(--color-emerald-500);
   }
@@ -7676,16 +7809,6 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     background-color: var(--color-slate-950);
   }
 
-  .bg-slate-950\/85 {
-    background-color: #020618d9;
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .bg-slate-950\/85 {
-      background-color: color-mix(in oklab, var(--color-slate-950) 85%, transparent);
-    }
-  }
-
   .bg-transparent {
     background-color: #0000;
   }
@@ -7702,10 +7825,6 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     .bg-white\/85 {
       background-color: color-mix(in oklab, var(--color-white) 85%, transparent);
     }
-  }
-
-  .bg-\[radial-gradient\(circle_at_center\,transparent_30\%\,rgba\(9\,13\,18\,0\.88\)_52\%\,rgba\(5\,8\,12\,0\.98\)_100\%\)\] {
-    background-image: radial-gradient(circle, #0000 30%, #090d12e0 52%, #05080cfa 100%);
   }
 
   .bg-\[radial-gradient\(circle_at_center\,transparent_32\%\,rgba\(7\,10\,15\,0\.92\)_46\%\,rgba\(3\,5\,8\,0\.99\)_100\%\)\] {
@@ -7726,6 +7845,10 @@ ReactDOM.createRoot(document.getElementById("root")).render(
 
   .p-3 {
     padding: calc(var(--spacing) * 3);
+  }
+
+  .p-4 {
+    padding: calc(var(--spacing) * 4);
   }
 
   .p-5 {
@@ -7778,6 +7901,10 @@ ReactDOM.createRoot(document.getElementById("root")).render(
 
   .py-2 {
     padding-block: calc(var(--spacing) * 2);
+  }
+
+  .py-2\.5 {
+    padding-block: calc(var(--spacing) * 2.5);
   }
 
   .py-3 {
@@ -7983,6 +8110,11 @@ ReactDOM.createRoot(document.getElementById("root")).render(
   .outline {
     outline-style: var(--tw-outline-style);
     outline-width: 1px;
+  }
+
+  .blur {
+    --tw-blur: blur(8px);
+    filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, );
   }
 
   .filter {
@@ -8381,16 +8513,8 @@ ReactDOM.createRoot(document.getElementById("root")).render(
       inset-inline-start: calc(var(--spacing) * 3);
     }
 
-    .sm\:h-64 {
-      height: calc(var(--spacing) * 64);
-    }
-
     .sm\:h-72 {
       height: calc(var(--spacing) * 72);
-    }
-
-    .sm\:w-64 {
-      width: calc(var(--spacing) * 64);
     }
 
     .sm\:w-72 {
@@ -8419,12 +8543,54 @@ ReactDOM.createRoot(document.getElementById("root")).render(
   }
 
   @media (min-width: 48rem) {
+    .md\:inline-flex {
+      display: inline-flex;
+    }
+
     .md\:h-14 {
       height: calc(var(--spacing) * 14);
     }
 
     .md\:text-end {
       text-align: end;
+    }
+  }
+
+  @media (min-width: 96rem) {
+    .\32 xl\:aspect-auto {
+      aspect-ratio: auto;
+    }
+
+    .\32 xl\:h-screen {
+      height: 100vh;
+    }
+
+    .\32 xl\:min-h-0 {
+      min-height: calc(var(--spacing) * 0);
+    }
+
+    .\32 xl\:flex-1 {
+      flex: 1;
+    }
+
+    .\32 xl\:grid-cols-4 {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .\32 xl\:overflow-hidden {
+      overflow: hidden;
+    }
+
+    .\32 xl\:px-6 {
+      padding-inline: calc(var(--spacing) * 6);
+    }
+
+    .\32 xl\:py-2 {
+      padding-block: calc(var(--spacing) * 2);
+    }
+
+    .\32 xl\:py-3 {
+      padding-block: calc(var(--spacing) * 3);
     }
   }
 
@@ -9039,7 +9205,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .table { display: table; }
   .aspect-video { aspect-ratio: var(--aspect-video); }
   .h-1 { height: calc(var(--spacing) * 1); }
-  .h-1\.5 { height: calc(var(--spacing) * 1.5); }
   .h-2 { height: calc(var(--spacing) * 2); }
   .h-4 { height: calc(var(--spacing) * 4); }
   .h-5 { height: calc(var(--spacing) * 5); }
@@ -9057,8 +9222,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .h-\[18px\] { height: 18px; }
   .h-full { height: 100%; }
   .h-px { height: 1px; }
+  .min-h-screen { min-height: 100vh; }
   .w-1 { width: calc(var(--spacing) * 1); }
-  .w-1\.5 { width: calc(var(--spacing) * 1.5); }
   .w-4 { width: calc(var(--spacing) * 4); }
   .w-5 { width: calc(var(--spacing) * 5); }
   .w-7 { width: calc(var(--spacing) * 7); }
@@ -9114,12 +9279,14 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .gap-3 { gap: calc(var(--spacing) * 3); }
   .gap-x-2 { column-gap: calc(var(--spacing) * 2); }
   .gap-x-3 { column-gap: calc(var(--spacing) * 3); }
+  .gap-x-5 { column-gap: calc(var(--spacing) * 5); }
   .gap-x-6 { column-gap: calc(var(--spacing) * 6); }
   .gap-y-3 { row-gap: calc(var(--spacing) * 3); }
   .gap-y-3\.5 { row-gap: calc(var(--spacing) * 3.5); }
   .truncate { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
   .overflow-hidden { overflow: hidden; }
   .overflow-visible { overflow: visible; }
+  .overflow-x-hidden { overflow-x: hidden; }
   .overflow-y-auto { overflow-y: auto; }
   .rounded { border-radius: 0.25rem; }
   .rounded-full { border-radius: 3.40282e+38px; }
@@ -9150,10 +9317,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
   .border-emerald-300 { border-color: var(--color-emerald-300); }
   .border-emerald-400 { border-color: var(--color-emerald-400); }
-  .border-emerald-400\/80 { border-color: rgba(0, 210, 148, 0.8); }
-  @supports (color: color-mix(in lab, red, red)) {
-  .border-emerald-400\/80 { border-color: color-mix(in oklab, var(--color-emerald-400) 80%, transparent); }
-}
   .border-emerald-500 { border-color: var(--color-emerald-500); }
   .border-emerald-500\/35 { border-color: rgba(0, 187, 127, 0.35); }
   @supports (color: color-mix(in lab, red, red)) {
@@ -9161,16 +9324,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
   .border-primary { border-color: var(--color-primary); }
   .border-sky-300 { border-color: var(--color-sky-300); }
-  .border-sky-300\/45 { border-color: rgba(119, 212, 255, 0.45); }
-  @supports (color: color-mix(in lab, red, red)) {
-  .border-sky-300\/45 { border-color: color-mix(in oklab, var(--color-sky-300) 45%, transparent); }
-}
   .border-slate-300 { border-color: var(--color-slate-300); }
   .border-slate-900 { border-color: var(--color-slate-900); }
-  .border-slate-900\/95 { border-color: rgba(15, 23, 43, 0.95); }
-  @supports (color: color-mix(in lab, red, red)) {
-  .border-slate-900\/95 { border-color: color-mix(in oklab, var(--color-slate-900) 95%, transparent); }
-}
   .border-transparent { border-color: rgba(0, 0, 0, 0); }
   .border-white { border-color: var(--color-white); }
   .border-white\/45 { border-color: rgba(255, 255, 255, 0.45); }
@@ -9204,10 +9359,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .bg-destructive { background-color: var(--color-destructive); }
   .bg-emerald-300 { background-color: var(--color-emerald-300); }
   .bg-emerald-400 { background-color: var(--color-emerald-400); }
-  .bg-emerald-400\/75 { background-color: rgba(0, 210, 148, 0.75); }
-  @supports (color: color-mix(in lab, red, red)) {
-  .bg-emerald-400\/75 { background-color: color-mix(in oklab, var(--color-emerald-400) 75%, transparent); }
-}
   .bg-emerald-500 { background-color: var(--color-emerald-500); }
   .bg-emerald-500\/15 { background-color: rgba(0, 187, 127, 0.15); }
   @supports (color: color-mix(in lab, red, red)) {
@@ -9242,22 +9393,18 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .bg-slate-900\/35 { background-color: color-mix(in oklab, var(--color-slate-900) 35%, transparent); }
 }
   .bg-slate-950 { background-color: var(--color-slate-950); }
-  .bg-slate-950\/85 { background-color: rgba(2, 6, 24, 0.85); }
-  @supports (color: color-mix(in lab, red, red)) {
-  .bg-slate-950\/85 { background-color: color-mix(in oklab, var(--color-slate-950) 85%, transparent); }
-}
   .bg-transparent { background-color: rgba(0, 0, 0, 0); }
   .bg-white { background-color: var(--color-white); }
   .bg-white\/85 { background-color: rgba(255, 255, 255, 0.85); }
   @supports (color: color-mix(in lab, red, red)) {
   .bg-white\/85 { background-color: color-mix(in oklab, var(--color-white) 85%, transparent); }
 }
-  .bg-\[radial-gradient\(circle_at_center\,transparent_30\%\,rgba\(9\,13\,18\,0\.88\)_52\%\,rgba\(5\,8\,12\,0\.98\)_100\%\)\] { background-image: radial-gradient(circle, rgba(0, 0, 0, 0) 30%, rgba(9, 13, 18, 0.88) 52%, rgba(5, 8, 12, 0.98) 100%); }
   .bg-\[radial-gradient\(circle_at_center\,transparent_32\%\,rgba\(7\,10\,15\,0\.92\)_46\%\,rgba\(3\,5\,8\,0\.99\)_100\%\)\] { background-image: radial-gradient(circle, rgba(0, 0, 0, 0) 32%, rgba(7, 10, 15, 0.92) 46%, rgba(3, 5, 8, 0.99) 100%); }
   .p-0 { padding: calc(var(--spacing) * 0); }
   .p-1 { padding: calc(var(--spacing) * 1); }
   .p-2 { padding: calc(var(--spacing) * 2); }
   .p-3 { padding: calc(var(--spacing) * 3); }
+  .p-4 { padding: calc(var(--spacing) * 4); }
   .p-5 { padding: calc(var(--spacing) * 5); }
   .px-1 { padding-inline: calc(var(--spacing) * 1); }
   .px-1\.5 { padding-inline: calc(var(--spacing) * 1.5); }
@@ -9271,6 +9418,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .py-1 { padding-block: calc(var(--spacing) * 1); }
   .py-1\.5 { padding-block: calc(var(--spacing) * 1.5); }
   .py-2 { padding-block: calc(var(--spacing) * 2); }
+  .py-2\.5 { padding-block: calc(var(--spacing) * 2.5); }
   .py-3 { padding-block: calc(var(--spacing) * 3); }
   .ps-3 { padding-inline-start: calc(var(--spacing) * 3); }
   .pe-2 { padding-inline-end: calc(var(--spacing) * 2); }
@@ -9318,6 +9466,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .ring { --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor); box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow); }
   .ring-0 { --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(0px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor); box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow); }
   .outline { outline-style: var(--tw-outline-style); outline-width: 1px; }
+  .blur { --tw-blur: blur(8px); filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, ); }
   .filter { filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, ); }
   .transition { transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to, opacity, box-shadow, transform, translate, scale, rotate, filter, -webkit-backdrop-filter, backdrop-filter, display, visibility, content-visibility, overlay, pointer-events; transition-timing-function: var(--tw-ease, var(--default-transition-timing-function)); transition-duration: var(--tw-duration, var(--default-transition-duration)); }
   .transition-all { transition-property: all; transition-timing-function: var(--tw-ease, var(--default-transition-timing-function)); transition-duration: var(--tw-duration, var(--default-transition-duration)); }
@@ -9423,9 +9572,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   @media (min-width: 40rem) {
   .sm\:inset-x-auto { inset-inline: auto; }
   .sm\:start-3 { inset-inline-start: calc(var(--spacing) * 3); }
-  .sm\:h-64 { height: calc(var(--spacing) * 64); }
   .sm\:h-72 { height: calc(var(--spacing) * 72); }
-  .sm\:w-64 { width: calc(var(--spacing) * 64); }
   .sm\:w-72 { width: calc(var(--spacing) * 72); }
   .sm\:w-96 { width: calc(var(--spacing) * 96); }
   .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0px, 1fr)); }
@@ -9434,8 +9581,20 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .sm\:px-5 { padding-inline: calc(var(--spacing) * 5); }
 }
   @media (min-width: 48rem) {
+  .md\:inline-flex { display: inline-flex; }
   .md\:h-14 { height: calc(var(--spacing) * 14); }
   .md\:text-end { text-align: end; }
+}
+  @media (min-width: 96rem) {
+  .\32 xl\:aspect-auto { aspect-ratio: auto; }
+  .\32 xl\:h-screen { height: 100vh; }
+  .\32 xl\:min-h-0 { min-height: calc(var(--spacing) * 0); }
+  .\32 xl\:flex-1 { flex: 1 1 0%; }
+  .\32 xl\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0px, 1fr)); }
+  .\32 xl\:overflow-hidden { overflow: hidden; }
+  .\32 xl\:px-6 { padding-inline: calc(var(--spacing) * 6); }
+  .\32 xl\:py-2 { padding-block: calc(var(--spacing) * 2); }
+  .\32 xl\:py-3 { padding-block: calc(var(--spacing) * 3); }
 }
   @media (prefers-color-scheme: dark) {
   .dark\:text-amber-200 { color: var(--color-amber-200); }
@@ -9551,4 +9710,4 @@ input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity
 @property --tw-duration { syntax: "*"; inherits: false; }
 @property --tw-ease { syntax: "*"; inherits: false; }
 @property --tw-content { syntax: "*"; inherits: false; initial-value: ""; }
-</style></head><body class=""><div id="root"><div dir="ltr" lang="ru" class="w-full bg-card text-foreground flex flex-col select-none overflow-hidden font-sans"><div class="relative w-full aspect-video border-b border-border overflow-hidden"><canvas role="img" aria-label="Летний дикий лесной прудик с утками, гусями, зайцами, лисами, кабанами и оленями" class="block w-full h-full touch-none cursor-crosshair" data-engine="three.js r161" width="708" height="397" style="width: 708px; height: 397px;"></canvas><div class="absolute top-3 start-3 z-10 flex flex-wrap items-center gap-1.5 pointer-events-none"><div class="gc-badge inline-flex items-center shrink-0 max-w-full overflow-hidden whitespace-nowrap text-ellipsis rounded-full border border-transparent px-2.5 py-0.5 text-xs font-medium transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card bg-card/85 text-foreground shadow-none"><span class="truncate">Попадание: Олень — уходит в чащу</span></div><div class="gc-badge inline-flex items-center shrink-0 max-w-full overflow-hidden whitespace-nowrap text-ellipsis rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card border-border bg-card/85 text-foreground shadow-none"><span class="truncate">До лавки: 33 м</span></div></div><div class="absolute top-0 end-0 p-3 z-10 flex items-center justify-end pointer-events-none"><button class="gc-button font-sans whitespace-nowrap text-sm font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none max-w-full after:absolute after:content-[&quot;&quot;] active:bg-secondary-hover/90 border border-border/30 h-9 w-9 rounded-full p-0 flex items-center justify-center after:-inset-1.5 shadow-none bg-muted/90 hover:bg-secondary-hover text-foreground pointer-events-auto" aria-label="Приостановить анимацию"><span class="material-icons !text-base">pause</span></button></div><div role="slider" aria-label="Стик ходьбы" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" tabindex="0" class="absolute bottom-3 start-3 z-10 w-20 h-20 rounded-full border border-white/45 bg-slate-900/35 touch-none flex items-center justify-center cursor-grab active:cursor-grabbing"><div class="w-8 h-8 rounded-full bg-white/85 border border-slate-300 pointer-events-none" style="transform: translate(0px, 0px);"></div></div><div class="absolute bottom-3 end-3 z-20 flex flex-wrap justify-end items-center gap-1.5"><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none max-w-full after:absolute after:inset-x-0 after:content-[&quot;&quot;] bg-secondary hover:bg-secondary-hover active:bg-secondary-hover/90 text-foreground border border-border/30 h-8 px-3 text-xs rounded-full after:-inset-y-2 shadow-none" type="button">Сесть</button><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none max-w-full after:absolute after:inset-x-0 after:content-[&quot;&quot;] border border-border hover:bg-muted active:bg-accent h-8 px-3 text-xs rounded-full after:-inset-y-2 shadow-none bg-card/85 text-foreground" type="button">Лавка (33м)</button><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none max-w-full after:absolute after:inset-x-0 after:content-[&quot;&quot;] bg-secondary hover:bg-secondary-hover active:bg-secondary-hover/90 text-foreground border border-border/30 h-8 px-3 text-xs rounded-full after:-inset-y-2 shadow-none" type="button">Прицел</button><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none max-w-full after:absolute after:inset-x-0 after:content-[&quot;&quot;] bg-destructive text-destructive-foreground border border-transparent hover:bg-destructive/90 h-8 px-3 text-xs rounded-full after:-inset-y-2 shadow-none" type="button">Огонь</button></div></div><div class="flex items-start justify-center gap-x-2 sm:gap-x-6 border-b border-border px-4 sm:px-5 py-3 shrink-0"><div class="flex flex-col items-center gap-0.5 min-w-0 flex-1"><span class="text-xs text-muted-foreground font-medium leading-tight text-center w-full">Баланс</span><span class="text-sm font-medium text-foreground tabular-nums leading-tight text-center w-full">600&nbsp;₽</span></div><div class="flex flex-col items-center gap-0.5 min-w-0 flex-1"><span class="text-xs text-muted-foreground font-medium leading-tight text-center w-full">Трофеи</span><span class="text-sm font-medium text-foreground tabular-nums leading-tight text-center w-full">0 шт. (0&nbsp;₽)</span></div><div class="flex flex-col items-center gap-0.5 min-w-0 flex-1"><span class="text-xs text-muted-foreground font-medium leading-tight text-center w-full">Патроны</span><span class="text-sm font-medium text-foreground tabular-nums leading-tight text-center w-full">2 / 2</span></div></div><div class="p-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5 items-end"><div class="gc-select-field flex flex-col gap-1.5 w-full"><span class="gc-field-label text-sm font-medium text-muted-foreground">Оружие (магазин)</span><div class="gc-select-root relative inline-block w-full rounded-lg bg-muted border border-border h-9 transition-colors hover:bg-secondary-hover has-[:disabled]:hover:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card forced-colors:has-[:focus-visible]:outline-2 forced-colors:has-[:focus-visible]:outline-[Highlight] forced-colors:has-[:focus-visible]:outline-offset-2"><select aria-label="Оружие (магазин)" class="w-full h-12 -my-1.5 appearance-none bg-transparent ps-3 pe-9 text-sm font-medium text-foreground rounded-lg focus:outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"><option value="toz34" class="bg-card text-foreground">ТОЗ-34 — надето</option><option value="izh27" class="bg-card text-foreground">ИЖ-27 — 750&nbsp;₽</option><option value="mp155" class="bg-card text-foreground">МР-155 — 1&nbsp;350&nbsp;₽</option><option value="sks" class="bg-card text-foreground">СКС — 2&nbsp;200&nbsp;₽</option><option value="saiga12" class="bg-card text-foreground">Сайга-12 — 3&nbsp;400&nbsp;₽</option><option value="mosin" class="bg-card text-foreground">Мосинка — 4&nbsp;600&nbsp;₽</option><option value="vepr308" class="bg-card text-foreground">Вепрь-308 — 6&nbsp;400&nbsp;₽</option><option value="bolt308" class="bg-card text-foreground">Болтовой карабин — 8&nbsp;200&nbsp;₽</option><option value="tigr" class="bg-card text-foreground">Тигр 7.62 — 10&nbsp;500&nbsp;₽</option><option value="sv98" class="bg-card text-foreground">СВ-98 — 13&nbsp;800&nbsp;₽</option><option value="vss" class="bg-card text-foreground">ВСС Винторез — 16&nbsp;500&nbsp;₽</option></select><svg class="h-4 w-4 shrink-0 text-muted-foreground pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></div></div><div class="gc-select-field flex flex-col gap-1.5 w-full"><span class="gc-field-label text-sm font-medium text-muted-foreground">Обвесы (магазин)</span><div class="gc-select-root relative inline-block w-full rounded-lg bg-muted border border-border h-9 transition-colors hover:bg-secondary-hover has-[:disabled]:hover:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card forced-colors:has-[:focus-visible]:outline-2 forced-colors:has-[:focus-visible]:outline-[Highlight] forced-colors:has-[:focus-visible]:outline-offset-2"><select aria-label="Обвесы (магазин)" class="w-full h-12 -my-1.5 appearance-none bg-transparent ps-3 pe-9 text-sm font-medium text-foreground rounded-lg focus:outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"><option value="none" class="bg-card text-foreground">Без обвеса — куплено</option><option value="laser" class="bg-card text-foreground">Лазерный ЛЦУ — 450&nbsp;₽</option><option value="collimator" class="bg-card text-foreground">Коллиматор — 650&nbsp;₽</option><option value="optic4x" class="bg-card text-foreground">Оптика 4x — 1&nbsp;150&nbsp;₽</option><option value="optic8x" class="bg-card text-foreground">Оптика 8x — 1&nbsp;950&nbsp;₽</option><option value="thermal" class="bg-card text-foreground">Тепловизор — 2&nbsp;600&nbsp;₽</option><option value="suppressor" class="bg-card text-foreground">Глушитель — 950&nbsp;₽</option><option value="muzzlebrake" class="bg-card text-foreground">Дульный тормоз — 700&nbsp;₽</option><option value="bipod" class="bg-card text-foreground">Сошки — 600&nbsp;₽</option><option value="flashlight" class="bg-card text-foreground">Фонарик — 500&nbsp;₽</option><option value="extmag" class="bg-card text-foreground">Увел. магазин — 850&nbsp;₽</option></select><svg class="h-4 w-4 shrink-0 text-muted-foreground pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></div></div><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none shadow-none max-w-full after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[&quot;&quot;] bg-card border border-border text-foreground hover:bg-muted active:bg-accent h-9 px-4 py-2 rounded-full w-full" type="button" disabled="">Рюкзак пуст</button><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none shadow-none max-w-full after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[&quot;&quot;] bg-card border border-border text-foreground hover:bg-muted active:bg-accent h-9 px-4 py-2 rounded-full w-full" type="button">Перезарядить</button></div></div></div></body></html>
+</style></head><body class=""><div id="root"><div dir="ltr" lang="ru" class="w-full min-h-screen 2xl:h-screen bg-card text-foreground flex flex-col select-none overflow-x-hidden 2xl:overflow-hidden font-sans"><div class="relative w-full aspect-video 2xl:aspect-auto 2xl:flex-1 2xl:min-h-0 border-b border-border overflow-hidden"><canvas role="img" aria-label="Летний дикий лесной прудик с утками, гусями, зайцами, лисами, кабанами и оленями" class="block w-full h-full touch-none cursor-crosshair" data-engine="three.js r161" width="708" height="397"></canvas><div class="absolute top-3 start-3 z-10 flex flex-wrap items-center gap-1.5 pointer-events-none"><div class="gc-badge inline-flex items-center shrink-0 max-w-full overflow-hidden whitespace-nowrap text-ellipsis rounded-full border border-transparent px-2.5 py-0.5 text-xs font-medium transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card bg-card/85 text-foreground shadow-none"><span class="truncate">Лавка справа у берега • Ищите зверя</span></div><div class="gc-badge inline-flex items-center shrink-0 max-w-full overflow-hidden whitespace-nowrap text-ellipsis rounded-full border border-transparent px-2.5 py-0.5 text-xs font-medium transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card bg-primary text-primary-foreground shadow-none"><span class="truncate">В кустах / камыше</span></div><div class="gc-badge inline-flex items-center shrink-0 max-w-full overflow-hidden whitespace-nowrap text-ellipsis rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card border-border bg-card/85 text-foreground shadow-none"><span class="truncate">До лавки: 11 м</span></div><div class="gc-badge items-center shrink-0 max-w-full overflow-hidden whitespace-nowrap text-ellipsis rounded-full border border-transparent px-2.5 py-0.5 text-xs font-medium transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card hidden md:inline-flex bg-card/85 text-foreground shadow-none"><span class="truncate">Клик по экрану — захват курсора (ПК: WASD, Shift, C, ЛКМ, ПКМ, R, E, B)</span></div></div><div class="absolute top-0 end-0 p-3 z-10 flex items-center justify-end pointer-events-none"><button class="gc-button font-sans whitespace-nowrap text-sm font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none max-w-full after:absolute after:content-[&quot;&quot;] active:bg-secondary-hover/90 border border-border/30 h-9 w-9 rounded-full p-0 flex items-center justify-center after:-inset-1.5 shadow-none bg-muted/90 hover:bg-secondary-hover text-foreground pointer-events-auto" aria-label="Приостановить анимацию"><span class="material-icons !text-base">pause</span></button></div><div role="slider" aria-label="Стик ходьбы" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" tabindex="0" class="absolute bottom-3 start-3 z-10 w-20 h-20 rounded-full border border-white/45 bg-slate-900/35 touch-none flex items-center justify-center cursor-grab active:cursor-grabbing"><div class="w-8 h-8 rounded-full bg-white/85 border border-slate-300 pointer-events-none" style="transform: translate(0px, 0px);"></div></div><div class="absolute bottom-3 end-3 z-20 flex flex-wrap justify-end items-center gap-1.5"><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none max-w-full after:absolute after:inset-x-0 after:content-[&quot;&quot;] bg-secondary hover:bg-secondary-hover active:bg-secondary-hover/90 text-foreground border border-border/30 h-8 px-3 text-xs rounded-full after:-inset-y-2 shadow-none" type="button">Сесть</button><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none max-w-full after:absolute after:inset-x-0 after:content-[&quot;&quot;] border border-border hover:bg-muted active:bg-accent h-8 px-3 text-xs rounded-full after:-inset-y-2 shadow-none bg-card/85 text-foreground" type="button">Лавка (11м)</button><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none max-w-full after:absolute after:inset-x-0 after:content-[&quot;&quot;] bg-secondary hover:bg-secondary-hover active:bg-secondary-hover/90 text-foreground border border-border/30 h-8 px-3 text-xs rounded-full after:-inset-y-2 shadow-none" type="button">Прицел</button><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none max-w-full after:absolute after:inset-x-0 after:content-[&quot;&quot;] bg-destructive text-destructive-foreground border border-transparent hover:bg-destructive/90 h-8 px-3 text-xs rounded-full after:-inset-y-2 shadow-none" type="button">Огонь</button></div></div><div class="flex items-start justify-center gap-x-2 sm:gap-x-6 border-b border-border px-4 sm:px-5 py-2.5 2xl:py-2 shrink-0"><div class="flex flex-col items-center gap-0.5 min-w-0 flex-1"><span class="text-xs text-muted-foreground font-medium leading-tight text-center w-full">Баланс</span><span class="text-sm font-medium text-foreground tabular-nums leading-tight text-center w-full">600&nbsp;₽</span></div><div class="flex flex-col items-center gap-0.5 min-w-0 flex-1"><span class="text-xs text-muted-foreground font-medium leading-tight text-center w-full">Трофеи</span><span class="text-sm font-medium text-foreground tabular-nums leading-tight text-center w-full">0 шт. (0&nbsp;₽)</span></div><div class="flex flex-col items-center gap-0.5 min-w-0 flex-1"><span class="text-xs text-muted-foreground font-medium leading-tight text-center w-full">Патроны</span><span class="text-sm font-medium text-foreground tabular-nums leading-tight text-center w-full">2 / 2</span></div></div><div class="p-4 2xl:px-6 2xl:py-3 grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-x-5 gap-y-3 items-end shrink-0"><div class="gc-select-field flex flex-col gap-1.5 w-full"><span class="gc-field-label text-sm font-medium text-muted-foreground">Оружие (магазин)</span><div class="gc-select-root relative inline-block w-full rounded-lg bg-muted border border-border h-9 transition-colors hover:bg-secondary-hover has-[:disabled]:hover:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card forced-colors:has-[:focus-visible]:outline-2 forced-colors:has-[:focus-visible]:outline-[Highlight] forced-colors:has-[:focus-visible]:outline-offset-2"><select aria-label="Оружие (магазин)" class="w-full h-12 -my-1.5 appearance-none bg-transparent ps-3 pe-9 text-sm font-medium text-foreground rounded-lg focus:outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"><option value="toz34" class="bg-card text-foreground">ТОЗ-34 — надето</option><option value="izh27" class="bg-card text-foreground">ИЖ-27 — 750&nbsp;₽</option><option value="mp155" class="bg-card text-foreground">МР-155 — 1&nbsp;350&nbsp;₽</option><option value="sks" class="bg-card text-foreground">СКС — 2&nbsp;200&nbsp;₽</option><option value="saiga12" class="bg-card text-foreground">Сайга-12 — 3&nbsp;400&nbsp;₽</option><option value="mosin" class="bg-card text-foreground">Мосинка — 4&nbsp;600&nbsp;₽</option><option value="vepr308" class="bg-card text-foreground">Вепрь-308 — 6&nbsp;400&nbsp;₽</option><option value="bolt308" class="bg-card text-foreground">Болтовой карабин — 8&nbsp;200&nbsp;₽</option><option value="tigr" class="bg-card text-foreground">Тигр 7.62 — 10&nbsp;500&nbsp;₽</option><option value="sv98" class="bg-card text-foreground">СВ-98 — 13&nbsp;800&nbsp;₽</option><option value="vss" class="bg-card text-foreground">ВСС Винторез — 16&nbsp;500&nbsp;₽</option></select><svg class="h-4 w-4 shrink-0 text-muted-foreground pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></div></div><div class="gc-select-field flex flex-col gap-1.5 w-full"><span class="gc-field-label text-sm font-medium text-muted-foreground">Обвесы (магазин)</span><div class="gc-select-root relative inline-block w-full rounded-lg bg-muted border border-border h-9 transition-colors hover:bg-secondary-hover has-[:disabled]:hover:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card forced-colors:has-[:focus-visible]:outline-2 forced-colors:has-[:focus-visible]:outline-[Highlight] forced-colors:has-[:focus-visible]:outline-offset-2"><select aria-label="Обвесы (магазин)" class="w-full h-12 -my-1.5 appearance-none bg-transparent ps-3 pe-9 text-sm font-medium text-foreground rounded-lg focus:outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"><option value="none" class="bg-card text-foreground">Без обвеса — куплено</option><option value="laser" class="bg-card text-foreground">Лазерный ЛЦУ — 450&nbsp;₽</option><option value="collimator" class="bg-card text-foreground">Коллиматор — 650&nbsp;₽</option><option value="optic4x" class="bg-card text-foreground">Оптика 4x — 1&nbsp;150&nbsp;₽</option><option value="optic8x" class="bg-card text-foreground">Оптика 8x — 1&nbsp;950&nbsp;₽</option><option value="thermal" class="bg-card text-foreground">Тепловизор — 2&nbsp;600&nbsp;₽</option><option value="suppressor" class="bg-card text-foreground">Глушитель — 950&nbsp;₽</option><option value="muzzlebrake" class="bg-card text-foreground">Дульный тормоз — 700&nbsp;₽</option><option value="bipod" class="bg-card text-foreground">Сошки — 600&nbsp;₽</option><option value="flashlight" class="bg-card text-foreground">Фонарик — 500&nbsp;₽</option><option value="extmag" class="bg-card text-foreground">Увел. магазин — 850&nbsp;₽</option></select><svg class="h-4 w-4 shrink-0 text-muted-foreground pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></div></div><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none shadow-none max-w-full after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[&quot;&quot;] bg-card border border-border text-foreground hover:bg-muted active:bg-accent h-9 px-4 py-2 rounded-full w-full" type="button" disabled="">Рюкзак пуст</button><button class="gc-button font-sans inline-flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors cursor-pointer relative overflow-visible focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50 select-none shadow-none max-w-full after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[&quot;&quot;] bg-card border border-border text-foreground hover:bg-muted active:bg-accent h-9 px-4 py-2 rounded-full w-full" type="button">Перезарядить</button></div></div></div></body></html>
